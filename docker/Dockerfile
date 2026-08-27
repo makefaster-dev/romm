@@ -147,18 +147,30 @@ ARG NGINX_VERSION
 # TODO: Move to a tagged release of `mod_zip`, once a version newer than 1.3.0 is released.
 ARG NGINX_MOD_ZIP_COMMIT=a9f9afa441117831cc712a832c98408b3f0416f6
 
-# Clone both `nginx` and `ngx_http_zip_module` repositories, needed to compile the module from source.
-# This is needed to be able to dinamically load it as a module in the final image. `nginx` Docker
-# images do not have a simple way to include third-party modules.
-RUN git clone https://github.com/evanmiller/mod_zip.git && \
+# ngx_brotli is pinned to the latest upstream commit at the time of writing
+# (the project tags releases rarely).
+ARG NGINX_BROTLI_COMMIT=a71f9312c2deb28875acc7bacfdd5695a111aa53
+
+# Clone `nginx` plus the `ngx_http_zip_module` and `ngx_brotli` third-party modules,
+# needed to compile them from source. This is needed to be able to dinamically load
+# them as modules in the final image. `nginx` Docker images do not have a simple way
+# to include third-party modules.
+RUN apk add --no-cache brotli-dev && \
+    git clone https://github.com/evanmiller/mod_zip.git && \
     cd ./mod_zip && \
     git checkout "${NGINX_MOD_ZIP_COMMIT}" && \
     cd ../ && \
+    git clone https://github.com/google/ngx_brotli.git && \
+    cd ./ngx_brotli && \
+    git checkout "${NGINX_BROTLI_COMMIT}" && \
+    cd ../ && \
     git clone --branch "release-${NGINX_VERSION}" --depth 1 https://github.com/nginx/nginx.git && \
     cd ./nginx && \
-    ./auto/configure --with-compat --add-dynamic-module=../mod_zip/ && \
+    ./auto/configure --with-compat \
+        --add-dynamic-module=../mod_zip/ \
+        --add-dynamic-module=../ngx_brotli/ && \
     make -f ./objs/Makefile modules && \
-    chmod 644 ./objs/ngx_http_zip_module.so
+    chmod 644 ./objs/ngx_http_zip_module.so ./objs/ngx_http_brotli_filter_module.so ./objs/ngx_http_brotli_static_module.so
 
 
 # PRODUCTION STAGE
@@ -167,6 +179,7 @@ ARG WEBSERVER_FOLDER=/var/www/html
 
 RUN apk add --no-cache \
     bash \
+    brotli-libs \
     libarchive-tools \
     libmagic \
     mariadb-connector-c \
@@ -190,6 +203,8 @@ COPY --from=python-alias /usr/local/lib/python${PYTHON_VERSION} /usr/local/lib/p
 
 COPY --from=rahasher-build /RALibretro/bin64/RAHasher /usr/bin/RAHasher
 COPY --from=nginx-build ./nginx/objs/ngx_http_zip_module.so /usr/lib/nginx/modules/
+COPY --from=nginx-build ./nginx/objs/ngx_http_brotli_filter_module.so /usr/lib/nginx/modules/
+COPY --from=nginx-build ./nginx/objs/ngx_http_brotli_static_module.so /usr/lib/nginx/modules/
 COPY --from=frontend-build /front/dist ${WEBSERVER_FOLDER}
 COPY --from=backend-node-build /backend-node/rom_patcher/node_modules/rom-patcher/rom-patcher-js /backend/utils/rom_patcher/rom-patcher-js
 
