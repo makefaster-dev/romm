@@ -93,6 +93,28 @@ function cssTargetsFromBrowserslist() {
   );
 }
 
+// Load the entry stylesheet without render-blocking: the boot shell paints
+// from the inline styles in index.html, so first paint does not need to wait
+// on the full stylesheet round trip. The preload keeps the fetch high
+// priority and the onload swap applies it as soon as it arrives, long before
+// the app bundle finishes and mounts.
+function asyncEntryCss() {
+  return {
+    name: "async-entry-css",
+    transformIndexHtml: {
+      order: "post",
+      handler(html) {
+        return html.replace(
+          /<link rel="stylesheet"([^>]*)>/g,
+          '<link rel="stylesheet"$1 media="print" ' +
+            "onload=\"this.onload=null;this.media='all'\">" +
+            '<noscript><link rel="stylesheet"$1></noscript>',
+        );
+      },
+    },
+  };
+}
+
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
   // Load ENV variables from the parent directory and the current directory.
@@ -119,6 +141,7 @@ export default defineConfig(({ mode }) => {
       cssTarget: cssTargetsFromBrowserslist(),
     },
     plugins: [
+      asyncEntryCss(),
       tailwindcss(),
       vue({
         template: { transformAssetUrls },
